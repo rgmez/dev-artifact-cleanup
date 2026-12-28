@@ -48,6 +48,8 @@ Present the exact audit ID, candidate IDs, paths, estimated bytes, rebuild cost,
 
 Do not modify the audit to add approvals or manufacture approval from `safe-candidate`. This JSON is a record, not a signature, identity proof, or substitute for the host's permissions. An unattended workflow must explicitly adopt this adapter before using it.
 
+The adapter checks that the selected snapshot time includes a timezone and precedes or equals audit creation. Both the workspace and DerivedData must be outside Git metadata and inside a non-root checkout. An incomplete workspace plist or a cache link without a resolvable destination blocks the audit. Correct the path or metadata independently before retrying.
+
 Audit, approval, and recovery JSON records must be objects with unique keys at every nesting level and finite numbers. Ambiguous duplicate keys, non-object records, non-finite values, malformed candidate IDs, and inconsistent candidate class/ownership/Git state are blocked before staging. Approved roots must be an array of exact absolute paths; a matching substring in a string is not an approved root. Execution also requires a known integer size matching the revalidated inventory.
 
 ## Execute one approved ID

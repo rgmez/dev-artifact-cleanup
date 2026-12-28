@@ -111,6 +111,34 @@ class Fixture(unittest.TestCase):
 
 
 class AuditTests(Fixture):
+    def test_incomplete_xml_plist_blocks_with_adapter_error(self):
+        (self.derived_data / "info.plist").write_bytes(b'<?xml version="1.0"?><plist><dict>')
+        with self.assertRaisesRegex(xcode_cache.AdapterError, "workspace metadata"):
+            self._audit()
+
+    def test_cyclic_cache_link_blocks_without_following_it(self):
+        self._remove_fixture_cache()
+        self.cache.symlink_to(self.cache.name)
+        with self.assertRaises(xcode_cache.AdapterError):
+            self._audit()
+        self.assertTrue(self.cache.is_symlink())
+
+    def test_unicode_primary_checkout_with_spaces(self):
+        renamed = self.root / "Demo ü app"
+        self.repository.rename(renamed)
+        self.repository = renamed
+        self.workspace = renamed / self.workspace.name
+        self.derived_data = renamed / self.derived_data.name
+        (self.derived_data / "info.plist").write_bytes(plistlib.dumps({"WorkspacePath": str(self.workspace)}))
+        self.assertEqual(self._audit()["candidates"][0]["risk"], "safe-candidate")
+
+    def test_workspace_in_git_metadata_is_rejected(self):
+        self.workspace = self.repository / ".git" / "Demo.xcodeproj"
+        self.workspace.mkdir()
+        (self.derived_data / "info.plist").write_bytes(plistlib.dumps({"WorkspacePath": str(self.workspace)}))
+        with self.assertRaises(xcode_cache.AdapterError):
+            self._audit()
+
     def test_audit_does_not_mutate_and_produces_eligible_candidate(self):
         before = {p.relative_to(self.repository).as_posix(): p.stat().st_mtime_ns for p in self.repository.rglob("*")}
         manifest = self._audit()

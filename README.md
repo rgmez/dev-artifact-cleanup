@@ -4,6 +4,8 @@ An audit-first [Agent Skill](https://agentskills.io/specification) for identifyi
 
 It is designed for Git repositories and has dedicated guidance for Xcode artifacts. It inventories build outputs, caches, logs, and worktrees, then separates candidates that can be safely acted on from local work, test evidence, archives, simulators, and ambiguous ignored files.
 
+Current version **0.3.2**. [Release notes](.github/RELEASE_NOTES_0.3.2.md).
+
 ## Install with skills.sh
 
 Run from the project where you want to use the skill. The CLI requires Node.js 22.20 or newer and prompts for the target agents:

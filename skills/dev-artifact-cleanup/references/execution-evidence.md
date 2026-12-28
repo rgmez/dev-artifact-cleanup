@@ -25,6 +25,8 @@ Inputs must be explicit physical absolute paths to bounded regular files, with n
 
 Only the selected removal evidence is checked, not every field of an audit/report schema. Whitespace changes alter file digests. Earlier or incomplete records may not contain enough evidence; do not invent missing bindings to make them pass.
 
+Version 0.3.2 checks that the selected snapshot records a timezone-aware observation at or before audit creation. Missing or later observations invalidate the evidence. Keep the original record and investigate the discrepancy.
+
 Version 0.3.1 requires the current `contentProfile` audit metadata and attempt-specific result/journal bindings. Older 0.3.0 receipts lack those guarantees and are invalid/incomplete under this checker, even when an older checker accepted them. Preserve those originals and their previous validation rather than rewriting or backfilling them. This change does not authorize another removal; a new action needs a new audit and approval. Legacy recovery remains a separate manually reviewed workflow.
 
 ## Interpret results

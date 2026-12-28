@@ -4,7 +4,7 @@ description: Audit local development artifacts and plan safe cleanup for Git rep
 license: MIT
 compatibility: Requires local filesystem inspection and Git in a macOS or Linux workspace. The optional Xcode cache adapter requires Python 3.9+; execution and restoration require macOS with exclusive rename support. Execution requires safe command arguments and process inspection.
 metadata:
-  version: "0.3.1"
+  version: "0.3.2"
   supported-runtimes: "claude-code, github-copilot, cursor, codex, skills.sh"
 ---
 
@@ -64,4 +64,4 @@ Stop and report instead of deleting when any of these is true:
 
 ## Version
 
-0.3.1. Conservative content profiles, execution-specific journal binding, and explicit ambiguous recovery outcomes supplement the bounded Xcode adapter and read-only evidence checker. Pinned installations require separate adoption.
+0.3.2. Verify the snapshot time against the audit, check workspace ownership paths and stop on incomplete Xcode metadata or unresolved cache links. Pinned installations require separate adoption.

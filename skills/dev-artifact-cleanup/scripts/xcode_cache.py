@@ -18,6 +18,7 @@ import stat
 import subprocess
 import sys
 import uuid
+from xml.parsers.expat import ExpatError
 
 
 ADAPTER = "xcode-dedicated-cache-v1"
@@ -65,9 +66,16 @@ def check_activity():
         raise AdapterError("Xcode, compilation or indexing is active; retry after it stops")
 
 
+def resolved_path(path):
+    try:
+        return path.resolve(strict=True)
+    except (OSError, RuntimeError) as error:
+        raise AdapterError("Cannot establish a physical path for " + str(path)) from error
+
+
 def canonical(path):
     path = Path(path)
-    if not path.is_absolute() or path != path.resolve() or ".." in path.parts:
+    if not path.is_absolute() or path != resolved_path(path) or ".." in path.parts:
         raise AdapterError("Paths must be absolute, physical paths without symbolic-link components")
     return path
 
@@ -107,24 +115,30 @@ def read_at(parent, name, limit=2_000_000):
         os.close(descriptor)
 
 
+def check_layout(repository, derived_data, workspace):
+    if repository == Path("/") or repository not in derived_data.parents or repository not in workspace.parents:
+        raise AdapterError("DerivedData and workspace must be inside a non-root repository")
+    if any(".git" in path.relative_to(repository).parts for path in (workspace, derived_data)):
+        raise AdapterError("Protected Git metadata path")
+    if workspace.suffix not in {".xcodeproj", ".xcworkspace"}:
+        raise AdapterError("Unsupported workspace")
+
+
 def inspect_context(repository, derived_data, workspace):
     repository, derived_data, workspace = map(canonical, (repository, derived_data, workspace))
-    if repository not in derived_data.parents or repository not in workspace.parents:
-        raise AdapterError("DerivedData and workspace must be inside the specified repository")
-    if ".git" in derived_data.relative_to(repository).parts or workspace.suffix not in {".xcodeproj", ".xcworkspace"}:
-        raise AdapterError("Unsupported workspace or protected Git metadata path")
+    check_layout(repository, derived_data, workspace)
     with directory(repository), directory(workspace), directory(derived_data) as descriptor:
         top = git(repository, "rev-parse", "--show-toplevel")
-        trees = git(repository, "worktree", "list", "--porcelain")
-        primary = next((line[9:] for line in trees.stdout.splitlines() if line.startswith("worktree ")), None)
-        if top.returncode or trees.returncode or top.stdout.strip() != str(repository) or primary != str(repository):
+        trees = git(repository, "worktree", "list", "--porcelain", "-z")
+        primary = next((line[9:] for line in trees.stdout.split("\0") if line.startswith("worktree ")), None)
+        if top.returncode or trees.returncode or top.stdout.removesuffix("\n") != str(repository) or primary != str(repository):
             raise AdapterError("Only the verified primary Git checkout is supported")
         contents = read_at(descriptor, "info.plist")
         try:
             owner = plistlib.loads(contents).get("WorkspacePath")
-        except (ValueError, AttributeError, plistlib.InvalidFileException) as error:
+        except (ValueError, AttributeError, ExpatError, plistlib.InvalidFileException) as error:
             raise AdapterError("Invalid DerivedData workspace metadata") from error
-        if not isinstance(owner, str) or Path(owner) != workspace or Path(owner).resolve() != workspace:
+        if not isinstance(owner, str) or Path(owner) != workspace or resolved_path(Path(owner)) != workspace:
             raise AdapterError("DerivedData WorkspacePath does not match the requested workspace")
         for ancestor in (derived_data, *derived_data.parents):
             with directory(ancestor) as ancestor_fd:
@@ -265,8 +279,11 @@ def audit(repository, derived_data, workspace):
     candidates = []
     for name in CACHES:
         path = derived_data / name
-        if not path.exists() and not path.is_symlink():
+        try:
+            path.lstat()
+        except FileNotFoundError:
             continue
+        physical = resolved_path(path)
         problem, adapter, size = activity_problem, None, None
         try:
             adapter, size, _ = inspect_cache(repository, derived_data, workspace, name)
@@ -274,7 +291,7 @@ def audit(repository, derived_data, workspace):
             problem = str(error)
         candidates.append({
             "id": "xcode-" + name.lower().replace(".", "-"), "path": str(path),
-            "resolvedPath": str(path.resolve()), "approvedRoot": str(repository), "class": "cache",
+            "resolvedPath": str(physical), "approvedRoot": str(repository), "class": "cache",
             "sizeBytes": size, "evidence": [problem or "Dedicated, ignored Xcode cache with matching WorkspacePath and no active builds"],
             "gitState": "ignored-untracked" if adapter else "unknown", "ownership": "project-dedicated",
             "risk": "requires-review" if problem else "safe-candidate",
@@ -429,6 +446,12 @@ def approved_candidate(manifest, manifest_digest, approval, candidate_id):
             or type(candidate.get("sizeBytes")) is not int or candidate["sizeBytes"] < 0
             or not isinstance(expected, dict) or expected.get("name") != ADAPTER):
         raise AdapterError("Candidate is not eligible for this adapter")
+    observed = snapshot.get("observedAt")
+    try:
+        if not isinstance(observed, str) or datetime.fromisoformat(observed.replace("Z", "+00:00")) > created_at:
+            raise ValueError("Invalid snapshot time")
+    except (ValueError, TypeError) as error:
+        raise AdapterError("Snapshot must include a timezone and cannot postdate the audit") from error
     if any(not isinstance(expected.get(key), str) or not expected[key] for key in ("repositoryPath", "derivedDataPath", "workspacePath", "cacheName")):
         raise AdapterError("Adapter ownership paths must be nonempty strings")
     if set(expected) != {"name", "repositoryPath", "derivedDataPath", "workspacePath", "cacheName", "cacheIdentity",
@@ -443,10 +466,7 @@ def approved_candidate(manifest, manifest_digest, approval, candidate_id):
     for key, path in (("repositoryPath", repository), ("derivedDataPath", derived_data), ("workspacePath", workspace)):
         if not path.is_absolute() or ".." in path.parts or str(path).startswith("//") or str(path) != expected[key]:
             raise AdapterError("Recorded ownership paths must be absolute and normalized")
-    if repository not in derived_data.parents or repository not in workspace.parents:
-        raise AdapterError("Recorded DerivedData and workspace must be inside the repository")
-    if ".git" in derived_data.relative_to(repository).parts or workspace.suffix not in {".xcodeproj", ".xcworkspace"}:
-        raise AdapterError("Unsupported recorded workspace or Git metadata path")
+    check_layout(repository, derived_data, workspace)
     for key in ("cacheIdentity", "derivedDataIdentity"):
         value = expected.get(key)
         if not isinstance(value, list) or len(value) != 2 or any(type(part) is not int or part < 0 for part in value):

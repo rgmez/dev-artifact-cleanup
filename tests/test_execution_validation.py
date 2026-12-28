@@ -76,6 +76,16 @@ class ValidationFixture(Fixture):
 
 
 class PortableValidationTests(ValidationFixture):
+    def test_snapshot_after_approval_cannot_report_success(self):
+        paths = self._records()
+        audit = json.loads(paths[0].read_text())
+        audit["candidates"][0]["snapshot"]["observedAt"] = "2999-01-01T00:00:00Z"
+        paths[0].write_text(json.dumps(audit))
+        self._rebind(paths)
+        result = validate_execution.validate_evidence(*paths)
+        self.assertFalse(result["valid"])
+        self.assertFalse(result["reportedSuccess"])
+
     def test_removed_is_valid_success(self):
         result = self._validate()
         self.assertTrue(result["valid"])

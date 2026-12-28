@@ -74,6 +74,9 @@ class NativeApprovalTests(Fixture):
         self.assertFalse(output.exists())
         self.assertEqual(list(self.derived_data.glob(".cleanup-staging-*")), [])
 
+    def test_snapshot_after_audit_stops_before_staging(self):
+        self._synthetic_execute(lambda m: m["candidates"][0]["snapshot"].update(observedAt="2999-01-01T00:00:00Z"))
+
     def test_non_cache_candidate_class_is_rejected(self):
         self._synthetic_execute(lambda m: m["candidates"][0].update({"class": "archive"}))
 
